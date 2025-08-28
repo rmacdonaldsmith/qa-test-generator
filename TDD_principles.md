@@ -38,3 +38,14 @@ Focus TDD on:
 
 **Remember**: Write the test that would catch the bug before fixing it.
 
+## 🔄 Continuous Integration Practices
+- **Commit early, commit often**: Check in working code/tests after each TDD cycle
+- **Never leave broken tests**: Always commit with green tests
+- **Commit message format**: Clear description + what was accomplished
+- Each commit should represent a complete, testable feature increment
+
+## 🎯 Primary Directives
+1. **Simple**: Keep implementation minimal and focused
+2. **Decoupled**: Use dependency injection and interfaces
+3. **Testable**: Mock external dependencies, test business logic independently
+

@@ -11,6 +11,13 @@ Following **Test-Driven Development (TDD)**:
 - **Refactor**: Clean up while keeping tests green
 - Focus areas: Document parsing edge cases, LLM response validation, data transformation accuracy, export format correctness, error handling paths
 
+## 🚨 Session Reminders
+**COMMIT FREQUENTLY**: Check in working code after each TDD cycle - don't lose progress!
+**PRIMARY DIRECTIVES**: 
+1. **Simple** - Minimal, focused implementation
+2. **Decoupled** - Dependency injection, interfaces 
+3. **Testable** - Mock externals, test business logic independently
+
 ## Project Overview
 Building an MVP QA Test Scenario Generator that converts Google Docs PRDs into structured test cases using local MLX models. The system follows a modular architecture with 5 main components:
 
