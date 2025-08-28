@@ -1,0 +1,145 @@
+"""Tests for requirements extraction module."""
+
+import pytest
+from pathlib import Path
+
+from qa_generator.contracts.schemas import IngestedDocument, ExtractedRequirements
+from qa_generator.extraction.requirements_extractor import RequirementsExtractor
+from qa_generator.extraction.llm_backend import LLMBackend
+
+
+class TestRequirementsExtractor:
+    """Test suite for RequirementsExtractor class."""
+
+    def test_can_extract_requirements_from_simple_document(self):
+        """Test that extractor can identify requirements from ingested document.
+        
+        First test - simplest behavior:
+        - Take an IngestedDocument with ACs
+        - Extract structured requirements 
+        - Return ExtractedRequirements with at least one feature
+        """
+        # Arrange - Create a simple ingested document
+        ingested_doc = IngestedDocument(
+            doc_id="test-001",
+            title="Simple Login Feature",
+            revision="rev-001", 
+            text="Users need to login with email and password. Password validation is required.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Users must provide a valid email address"},
+                {"id": "AC-002", "text": "Password must be at least 8 characters long"}
+            ],
+            stats={"tokens": 50, "sections": 1}
+        )
+        
+        extractor = RequirementsExtractor()
+        
+        # Act
+        result = extractor.extract_requirements(ingested_doc, project="test")
+        
+        # Assert
+        assert isinstance(result, ExtractedRequirements)
+        assert result.project == "test"
+        assert result.artifact_id == "test-001"  # Should match doc_id
+        assert len(result.items) >= 1
+        
+        # Should have at least one feature with requirements
+        first_item = result.items[0]
+        assert len(first_item.feature) > 0
+        assert len(first_item.requirements) >= 1
+        assert first_item.confidence in ["low", "medium", "high"]
+
+    def test_can_use_custom_llm_backend(self):
+        """Test that extractor accepts and uses a custom LLM backend."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-002",
+            title="Test Doc",
+            revision="rev-001", 
+            text="Test document content",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Test acceptance criterion"}
+            ],
+            stats={"tokens": 30, "sections": 1}
+        )
+        
+        # Create a mock LLM backend
+        mock_llm = MockLLMBackend()
+        extractor = RequirementsExtractor(llm_backend=mock_llm)
+        
+        # Act
+        result = extractor.extract_requirements(ingested_doc, project="test")
+        
+        # Assert
+        assert isinstance(result, ExtractedRequirements)
+        assert mock_llm.was_called  # Verify the LLM backend was used
+
+    def test_handles_llm_backend_failure_gracefully(self):
+        """Test that extractor handles LLM backend failures gracefully."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-003",
+            title="Test Doc",
+            revision="rev-001", 
+            text="Test document content",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Test acceptance criterion"}
+            ],
+            stats={"tokens": 30, "sections": 1}
+        )
+        
+        # Create a failing LLM backend
+        failing_llm = FailingLLMBackend()
+        extractor = RequirementsExtractor(llm_backend=failing_llm)
+        
+        # Act & Assert
+        with pytest.raises(LLMError, match="LLM backend failed"):
+            extractor.extract_requirements(ingested_doc, project="test")
+
+    def test_handles_empty_document_content(self):
+        """Test extraction with empty document text."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-004",
+            title="Empty Document",
+            revision="rev-001", 
+            text="",  # Empty content
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Users must login"}
+            ],
+            stats={"tokens": 5, "sections": 1}
+        )
+        
+        extractor = RequirementsExtractor()
+        
+        # Act
+        result = extractor.extract_requirements(ingested_doc, project="test")
+        
+        # Assert - Should still work with fallback logic
+        assert isinstance(result, ExtractedRequirements)
+        assert len(result.items) >= 1
+
+
+class MockLLMBackend(LLMBackend):
+    """Mock LLM backend for testing."""
+    
+    def __init__(self):
+        self.was_called = False
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Mock LLM response."""
+        self.was_called = True
+        return {
+            "project": "test",
+            "artifact_id": "test-002", 
+            "items": [{
+                "feature": "Mock Feature",
+                "requirements": ["Mock requirement"],
+                "edge_cases": ["Mock edge case"],
+                "confidence": "high"
+            }]
+        }
