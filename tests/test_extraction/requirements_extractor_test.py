@@ -33,7 +33,7 @@ class TestRequirementsExtractor:
             stats={"tokens": 50, "sections": 1}
         )
         
-        extractor = RequirementsExtractor()
+        extractor = RequirementsExtractor(llm_backend=MockLLMBackend(artifact_id="test-001", confidence="medium"))
         
         # Act
         result = extractor.extract_requirements(ingested_doc, project="test")
@@ -114,7 +114,7 @@ class TestRequirementsExtractor:
             stats={"tokens": 5, "sections": 1}
         )
         
-        extractor = RequirementsExtractor()
+        extractor = RequirementsExtractor(llm_backend=MockLLMBackend(artifact_id="test-004", confidence="medium"))
         
         # Act
         result = extractor.extract_requirements(ingested_doc, project="test")
@@ -231,7 +231,7 @@ class TestRequirementsExtractor:
             stats={"tokens": 10, "sections": 1}
         )
         
-        extractor = RequirementsExtractor()
+        extractor = RequirementsExtractor(llm_backend=MockLLMBackend(artifact_id="test-009", confidence="low"))
         
         # Act
         result = extractor.extract_requirements(ingested_doc, project="test")
@@ -246,20 +246,22 @@ class TestRequirementsExtractor:
 class MockLLMBackend(LLMBackend):
     """Mock LLM backend for testing."""
     
-    def __init__(self):
+    def __init__(self, artifact_id="test-002", confidence="high"):
         self.was_called = False
+        self.artifact_id = artifact_id
+        self.confidence = confidence
     
     def generate_structured_response(self, prompt: str, schema: dict) -> dict:
         """Mock LLM response."""
         self.was_called = True
         return {
             "project": "test",
-            "artifact_id": "test-002", 
+            "artifact_id": self.artifact_id,
             "items": [{
                 "feature": "Mock Feature",
                 "requirements": ["Mock requirement"],
                 "edge_cases": ["Mock edge case"],
-                "confidence": "high"
+                "confidence": self.confidence
             }]
         }
 
