@@ -47,9 +47,11 @@ Building an MVP QA Test Scenario Generator that converts Google Docs PRDs into s
   - ✅ Validation against schema (§3.1)
 
 #### Module M2 - Requirements Extraction
-- **Status**: Skeleton only
-- **Files**: `src/qa_generator/extraction/` (empty)
-- **Key Requirements**: LLM-based feature extraction with confidence scoring
+- **Status**: Implementation complete with comprehensive tests  
+- **Files**: `src/qa_generator/extraction/` (requirements_extractor.py, llm_backend.py)
+- **Tests**: `tests/test_extraction/requirements_extractor_test.py` (9 tests including edge cases)
+- **Key Requirements**: ✅ LLM-based feature extraction with confidence scoring
+- **Edge Cases Tested**: ✅ LLM failures, malformed JSON, wrong schema, invalid confidence, service unavailable, minimal documents
 
 #### Module M3 - Test Generation  
 - **Status**: Skeleton only
@@ -66,15 +68,18 @@ Building an MVP QA Test Scenario Generator that converts Google Docs PRDs into s
 - **Files**: `src/qa_generator/export/` (empty) 
 - **Key Requirements**: JSON export only for MVP
 
-### 🎯 Next Priority Tasks
-Based on the design spec and current state, the logical next steps are:
+### 🎯 Next Immediate Step
+**Implement M3 Test Generation**: Begin implementing the core test case generation module with TDD approach:
+- Create basic test structure and skeleton classes
+- Implement per-AC test case generation with ≤2 cases per AC
+- Add LLM backend integration for structured test generation
+- Implement schema validation and error handling
 
-1. **Complete M1 Document Ingestion**: Ensure Google Docs integration works end-to-end
-2. **Implement MLX Backend**: Set up the local LLM infrastructure for M2/M3
-3. **Build M3 Test Generation**: Core LLM-based test case generation per AC
-4. **Add M4 Review Logic**: Coverage checks and audit feedback loop
-5. **Simple M5 Export**: JSON file output
-6. **CLI Interface**: Single entry point as specified in §6
+### 🎯 Upcoming Priority Tasks
+1. **Complete M3 Test Generation**: Core LLM-based test case generation per AC
+2. **Add M4 Review Logic**: Coverage checks and audit feedback loop  
+3. **Simple M5 Export**: JSON file output
+4. **CLI Interface**: Single entry point as specified in §6
 
 ### 🏗️ Technical Decisions Made
 - Python project with modular structure
