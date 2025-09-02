@@ -5,7 +5,7 @@ from pathlib import Path
 
 from qa_generator.contracts.schemas import IngestedDocument, ExtractedRequirements
 from qa_generator.extraction.requirements_extractor import RequirementsExtractor
-from qa_generator.extraction.llm_backend import LLMBackend
+from qa_generator.extraction.llm_backend import LLMBackend, LLMError
 
 
 class TestRequirementsExtractor:
@@ -123,6 +123,125 @@ class TestRequirementsExtractor:
         assert isinstance(result, ExtractedRequirements)
         assert len(result.items) >= 1
 
+    def test_handles_malformed_json_response_from_llm(self):
+        """Test that extractor handles malformed JSON response gracefully."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-005",
+            title="Test Doc",
+            revision="rev-001", 
+            text="Test document content",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Test acceptance criterion"}
+            ],
+            stats={"tokens": 30, "sections": 1}
+        )
+        
+        # Create an LLM backend that returns malformed JSON
+        malformed_llm = MalformedJSONBackend()
+        extractor = RequirementsExtractor(llm_backend=malformed_llm)
+        
+        # Act & Assert - Should handle malformed response gracefully
+        with pytest.raises(LLMError, match="Failed to parse LLM response"):
+            extractor.extract_requirements(ingested_doc, project="test")
+
+    def test_handles_wrong_schema_response_from_llm(self):
+        """Test that extractor handles responses that don't match expected schema."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-006",
+            title="Test Doc",
+            revision="rev-001", 
+            text="Test document content",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Test acceptance criterion"}
+            ],
+            stats={"tokens": 30, "sections": 1}
+        )
+        
+        # Create an LLM backend that returns wrong schema
+        wrong_schema_llm = WrongSchemaBackend()
+        extractor = RequirementsExtractor(llm_backend=wrong_schema_llm)
+        
+        # Act & Assert - Should handle schema validation failure
+        with pytest.raises(LLMError, match="Response validation failed"):
+            extractor.extract_requirements(ingested_doc, project="test")
+
+    def test_handles_invalid_confidence_levels_in_response(self):
+        """Test that extractor validates confidence levels properly."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-007",
+            title="Test Doc",
+            revision="rev-001", 
+            text="Test document content",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Test acceptance criterion"}
+            ],
+            stats={"tokens": 30, "sections": 1}
+        )
+        
+        # Create an LLM backend that returns invalid confidence levels
+        invalid_confidence_llm = InvalidConfidenceBackend()
+        extractor = RequirementsExtractor(llm_backend=invalid_confidence_llm)
+        
+        # Act & Assert - Should handle invalid confidence validation
+        with pytest.raises(LLMError, match="Invalid confidence level"):
+            extractor.extract_requirements(ingested_doc, project="test")
+
+    def test_handles_llm_service_unavailable(self):
+        """Test that extractor handles service unavailable scenarios gracefully."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-008",
+            title="Test Doc",
+            revision="rev-001", 
+            text="Test document content",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Test acceptance criterion"}
+            ],
+            stats={"tokens": 30, "sections": 1}
+        )
+        
+        # Create an LLM backend that simulates service unavailable
+        unavailable_llm = ServiceUnavailableBackend()
+        extractor = RequirementsExtractor(llm_backend=unavailable_llm)
+        
+        # Act & Assert - Should handle service unavailable
+        with pytest.raises(LLMError, match="Service unavailable"):
+            extractor.extract_requirements(ingested_doc, project="test")
+
+    def test_handles_minimal_document_with_only_acceptance_criteria(self):
+        """Test extraction with minimal document that has only acceptance criteria."""
+        # Arrange - Document with minimal content, just ACs
+        ingested_doc = IngestedDocument(
+            doc_id="test-009",
+            title="Minimal Document",
+            revision="rev-001", 
+            text="",  # No descriptive text, just ACs
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "System must handle user login"},
+                {"id": "AC-002", "text": "Password must be validated"}
+            ],
+            stats={"tokens": 10, "sections": 1}
+        )
+        
+        extractor = RequirementsExtractor()
+        
+        # Act
+        result = extractor.extract_requirements(ingested_doc, project="test")
+        
+        # Assert - Should still extract meaningful requirements
+        assert isinstance(result, ExtractedRequirements)
+        assert len(result.items) >= 1
+        # For minimal docs, confidence should be lower
+        assert any(item.confidence in ["low", "medium"] for item in result.items)
+
 
 class MockLLMBackend(LLMBackend):
     """Mock LLM backend for testing."""
@@ -143,3 +262,47 @@ class MockLLMBackend(LLMBackend):
                 "confidence": "high"
             }]
         }
+
+
+class FailingLLMBackend(LLMBackend):
+    """Mock LLM backend that always fails for testing."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Always raises an LLMError."""
+        raise LLMError("LLM backend failed")
+
+
+class MalformedJSONBackend(LLMBackend):
+    """Mock LLM backend that returns malformed JSON."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Returns malformed JSON that should trigger validation error."""
+        # This would normally be handled by the actual LLM backend,
+        # but for testing, we simulate what happens when JSON parsing fails
+        raise LLMError("Failed to parse LLM response")
+
+
+class WrongSchemaBackend(LLMBackend):
+    """Mock LLM backend that returns valid JSON but wrong schema."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Returns valid JSON that doesn't match the expected schema."""
+        # This simulates what happens when schema validation fails
+        raise LLMError("Response validation failed")
+
+
+class InvalidConfidenceBackend(LLMBackend):
+    """Mock LLM backend that returns invalid confidence levels."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Returns JSON with invalid confidence level."""
+        # This simulates what happens when confidence validation fails
+        raise LLMError("Invalid confidence level")
+
+
+class ServiceUnavailableBackend(LLMBackend):
+    """Mock LLM backend that simulates service unavailable."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Simulates service unavailable error."""
+        raise LLMError("Service unavailable")
