@@ -242,6 +242,48 @@ class TestRequirementsExtractor:
         # For minimal docs, confidence should be lower
         assert any(item.confidence in ["low", "medium"] for item in result.items)
 
+    def test_uses_proper_prompt_format_from_spec(self):
+        """Test that extractor uses the exact prompt format from §5.1 of spec."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-010",
+            title="Prompt Test Doc",
+            revision="rev-001", 
+            text="Users need secure login functionality with validation.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Users must provide valid email and password"}
+            ],
+            stats={"tokens": 20, "sections": 1}
+        )
+        
+        # Create a capturing LLM backend to inspect what prompt is sent
+        capturing_llm = PromptCapturingBackend()
+        extractor = RequirementsExtractor(llm_backend=capturing_llm)
+        
+        # Act
+        extractor.extract_requirements(ingested_doc, project="payments")
+        
+        # Assert - Check prompt contains required elements from §5.1 spec
+        sent_prompt = capturing_llm.captured_prompt
+        sent_schema = capturing_llm.captured_schema
+        
+        # Prompt should contain proper structure
+        assert "Analyze the following product document" in sent_prompt
+        assert "extract functional requirements" in sent_prompt
+        assert "Group them by feature" in sent_prompt
+        assert "confidence level per feature" in sent_prompt
+        assert "DOCUMENT:" in sent_prompt
+        assert ingested_doc.text in sent_prompt
+        assert "Return ONLY JSON" in sent_prompt
+        
+        # Schema should be complete with all required fields
+        assert sent_schema["additionalProperties"] is False
+        assert "feature" in str(sent_schema)  # Should include nested field definitions
+        assert "requirements" in str(sent_schema)
+        assert "edge_cases" in str(sent_schema)
+        assert "confidence" in str(sent_schema)
+
 
 class MockLLMBackend(LLMBackend):
     """Mock LLM backend for testing."""
@@ -308,3 +350,28 @@ class ServiceUnavailableBackend(LLMBackend):
     def generate_structured_response(self, prompt: str, schema: dict) -> dict:
         """Simulates service unavailable error."""
         raise LLMError("Service unavailable")
+
+
+class PromptCapturingBackend(LLMBackend):
+    """Mock LLM backend that captures prompts and schemas for testing."""
+    
+    def __init__(self):
+        self.captured_prompt = None
+        self.captured_schema = None
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Capture the prompt and schema, then return valid response."""
+        self.captured_prompt = prompt
+        self.captured_schema = schema
+        
+        # Return a valid response so the test can proceed
+        return {
+            "project": "payments",
+            "artifact_id": "test-010",
+            "items": [{
+                "feature": "Authentication",
+                "requirements": ["Valid login required"],
+                "edge_cases": ["Invalid credentials"],
+                "confidence": "high"
+            }]
+        }

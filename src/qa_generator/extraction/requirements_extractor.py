@@ -33,16 +33,37 @@ class RequirementsExtractor:
         Returns:
             ExtractedRequirements with structured feature requirements
         """
-        # Use LLM backend for extraction
-        # TODO: Implement proper prompt from §5.1 of spec
-        prompt = f"Extract requirements from: {ingested_doc.text}"
+        # Use LLM backend for extraction - proper prompt from §5.1 of spec
+        prompt = f"""Analyze the following product document and extract functional requirements, acceptance criteria, and obvious edge cases. Group them by feature. Assign a confidence level per feature based on clarity and specificity.
+
+SCHEMA:
+{{"type":"object","required":["project","artifact_id","items"],"additionalProperties":false,"properties":{{"project":{{"type":"string"}},"artifact_id":{{"type":"string"}},"items":{{"type":"array","items":{{"type":"object","required":["feature","requirements","edge_cases","confidence"],"properties":{{"feature":{{"type":"string"}},"requirements":{{"type":"array","items":{{"type":"string"}}}},"edge_cases":{{"type":"array","items":{{"type":"string"}}}},"confidence":{{"type":"string","enum":["low","medium","high"]}}}}}}}}}}
+
+DOCUMENT:
+{ingested_doc.text}
+
+Return ONLY JSON."""
+
         schema = {
             "type": "object",
             "required": ["project", "artifact_id", "items"],
+            "additionalProperties": False,
             "properties": {
                 "project": {"type": "string"},
                 "artifact_id": {"type": "string"},
-                "items": {"type": "array"}
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["feature", "requirements", "edge_cases", "confidence"],
+                        "properties": {
+                            "feature": {"type": "string"},
+                            "requirements": {"type": "array", "items": {"type": "string"}},
+                            "edge_cases": {"type": "array", "items": {"type": "string"}},
+                            "confidence": {"type": "string", "enum": ["low", "medium", "high"]}
+                        }
+                    }
+                }
             }
         }
         
