@@ -69,13 +69,9 @@ class FeedbackLoopCoordinator:
             history.append(iteration_record)
             
             # Check termination conditions
-            if review_result.get("ok", False):
-                # Review passed - terminate early
-                break
-                
             audit_suggestions = review_result.get("audit", {}).get("suggested_tests", [])
             if not audit_suggestions:
-                # No suggestions - terminate early
+                # No suggestions - terminate (whether ok=true or false)
                 break
             
             # Prepare feedback for next iteration
@@ -95,13 +91,33 @@ class FeedbackLoopCoordinator:
         
         feedback_lines = []
         for suggestion in suggested_tests:
-            scenario_id = suggestion.get("scenario_id", "")
-            outcome = suggestion.get("expected_outcome", "")
-            steps = suggestion.get("steps", [])
-            rationale = suggestion.get("rationale", "Quality improvement")
-            
-            feedback_lines.append(f"For {scenario_id} ({outcome}): {rationale}")
-            if steps:
-                feedback_lines.append(f"  Suggested steps: {' → '.join(steps)}")
+            try:
+                scenario_id = suggestion.get("scenario_id", "UNKNOWN")
+                outcome = suggestion.get("expected_outcome", "unknown")
+                steps = suggestion.get("steps", [])
+                rationale = suggestion.get("rationale", "Quality improvement")
+                
+                # Handle None values gracefully
+                if scenario_id is None:
+                    scenario_id = "UNKNOWN"
+                if outcome is None:
+                    outcome = "unknown"
+                if rationale is None:
+                    rationale = "Quality improvement"
+                
+                feedback_lines.append(f"For {scenario_id} ({outcome}): {rationale}")
+                
+                # Handle steps safely
+                if steps and isinstance(steps, list):
+                    try:
+                        step_text = ' → '.join(str(step) for step in steps if step is not None)
+                        if step_text:
+                            feedback_lines.append(f"  Suggested steps: {step_text}")
+                    except (TypeError, AttributeError):
+                        # Skip malformed steps rather than crash
+                        pass
+            except (TypeError, AttributeError):
+                # Skip malformed suggestions rather than crash the entire feedback loop
+                continue
         
         return "\n".join(feedback_lines)

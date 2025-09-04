@@ -151,6 +151,83 @@ class MockGeneratorMaxIterations(LLMBackend):
         }
 
 
+class MockGeneratorThatFails(LLMBackend):
+    """Mock generator that throws LLMError on second call."""
+    
+    def __init__(self):
+        self.call_count = 0
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        self.call_count += 1
+        
+        if self.call_count == 1:
+            # First call succeeds
+            return {
+                "test_cases": [
+                    {
+                        "scenario_id": "AC-001",
+                        "expected_outcome": "success",
+                        "steps": ["Basic test", "Expect success"],
+                        "data": {},
+                        "tags": ["basic"]
+                    }
+                ]
+            }
+        else:
+            # Fail on subsequent calls
+            from qa_generator.extraction.llm_backend import LLMError
+            raise LLMError("Generator failed during feedback iteration")
+
+
+class MockReviewerThatFails(LLMBackend):
+    """Mock reviewer that throws LLMError on second iteration."""
+    
+    def __init__(self):
+        self.call_count = 0
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        self.call_count += 1
+        
+        if self.call_count == 1:
+            # First call - return suggestions to trigger second iteration
+            return {
+                "ok": True,
+                "findings": [],
+                "audit": {
+                    "suggested_tests": [
+                        {
+                            "scenario_id": "AC-001",
+                            "expected_outcome": "error",
+                            "steps": ["Add error case", "Expect failure"],
+                            "rationale": "Need negative test"
+                        }
+                    ]
+                }
+            }
+        else:
+            # Second call - fail
+            from qa_generator.extraction.llm_backend import LLMError
+            raise LLMError("Reviewer failed during feedback iteration")
+
+
+class MockReviewerMalformedResponse(LLMBackend):
+    """Mock reviewer that returns malformed audit suggestions."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        return {
+            "ok": True,
+            "findings": [],
+            "audit": {
+                "suggested_tests": [
+                    {
+                        # Missing required fields like scenario_id, expected_outcome, steps
+                        "invalid_field": "this should not be here"
+                    }
+                ]
+            }
+        }
+
+
 class TestFeedbackLoopCoordinator:
     """Test suite for FeedbackLoopCoordinator class."""
 
@@ -311,3 +388,177 @@ class TestFeedbackLoopCoordinator:
         
         # Assert
         assert feedback == ""
+
+    def test_handles_generator_failure_gracefully(self):
+        """Test that feedback loop handles M3 generator failures gracefully."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-fail-001",
+            title="Generator Failure Test",
+            revision="rev-001",
+            text="Test document for generator failure.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Test criterion"}
+            ],
+            stats={"tokens": 10, "sections": 1}
+        )
+        
+        failing_generator_backend = MockGeneratorThatFails()
+        generator = TestCaseGenerator(failing_generator_backend)
+        
+        # Use a reviewer that will provide suggestions to trigger second iteration
+        class MockReviewerTriggerSecond(LLMBackend):
+            def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+                # Always provide suggestions to trigger second iteration
+                return {
+                    "ok": True,
+                    "findings": [],
+                    "audit": {
+                        "suggested_tests": [
+                            {
+                                "scenario_id": "AC-001",
+                                "expected_outcome": "error",
+                                "steps": ["Test error case", "Expect failure"],
+                                "rationale": "Add error coverage"
+                            }
+                        ]
+                    }
+                }
+        
+        triggering_reviewer_backend = MockReviewerTriggerSecond()
+        reviewer = TestCaseReviewer(triggering_reviewer_backend)
+        
+        coordinator = FeedbackLoopCoordinator(generator, reviewer, max_iterations=3)
+        
+        # Act & Assert - Should raise the LLMError from generator
+        with pytest.raises(Exception) as exc_info:
+            coordinator.generate_and_review(ingested_doc, "test-project")
+        
+        assert "Generator failed during feedback iteration" in str(exc_info.value)
+
+    def test_handles_reviewer_failure_gracefully(self):
+        """Test that feedback loop handles M4 reviewer failures gracefully."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-fail-002",
+            title="Reviewer Failure Test",
+            revision="rev-001",
+            text="Test document for reviewer failure.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Test criterion"}
+            ],
+            stats={"tokens": 10, "sections": 1}
+        )
+        
+        basic_generator_backend = MockGeneratorMaxIterations()
+        generator = TestCaseGenerator(basic_generator_backend)
+        
+        failing_reviewer_backend = MockReviewerThatFails()
+        reviewer = TestCaseReviewer(failing_reviewer_backend)
+        
+        coordinator = FeedbackLoopCoordinator(generator, reviewer, max_iterations=3)
+        
+        # Act & Assert - Should raise the LLMError from reviewer
+        with pytest.raises(Exception) as exc_info:
+            coordinator.generate_and_review(ingested_doc, "test-project")
+        
+        assert "Reviewer failed during feedback iteration" in str(exc_info.value)
+
+    def test_handles_malformed_review_response(self):
+        """Test feedback loop with malformed reviewer responses."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-malformed-001",
+            title="Malformed Response Test",
+            revision="rev-001",
+            text="Test document for malformed responses.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Test criterion"}
+            ],
+            stats={"tokens": 10, "sections": 1}
+        )
+        
+        basic_generator_backend = MockGeneratorMaxIterations()
+        generator = TestCaseGenerator(basic_generator_backend)
+        
+        malformed_reviewer_backend = MockReviewerMalformedResponse()
+        reviewer = TestCaseReviewer(malformed_reviewer_backend)
+        
+        coordinator = FeedbackLoopCoordinator(generator, reviewer, max_iterations=2)
+        
+        # Act - Should handle malformed response gracefully
+        result = coordinator.generate_and_review(ingested_doc, "test-project")
+        
+        # Assert - Should complete but handle malformed suggestions
+        assert result["iterations"] >= 1
+        assert "test_cases" in result
+        assert "review_result" in result
+        assert "history" in result
+        
+        # The malformed suggestion should still be processed (even if invalid)
+        # The important thing is that it doesn't crash the feedback loop
+
+    def test_handles_missing_review_fields(self):
+        """Test feedback loop when review result is missing expected fields."""
+        
+        class MockReviewerMissingFields(LLMBackend):
+            def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+                # Return response missing 'audit' field
+                return {
+                    "ok": True,
+                    "findings": []
+                    # Missing 'audit' field
+                }
+        
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-missing-001",
+            title="Missing Fields Test",
+            revision="rev-001",
+            text="Test document for missing fields.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Test criterion"}
+            ],
+            stats={"tokens": 10, "sections": 1}
+        )
+        
+        basic_generator_backend = MockGeneratorMaxIterations()
+        generator = TestCaseGenerator(basic_generator_backend)
+        
+        missing_fields_reviewer = TestCaseReviewer(MockReviewerMissingFields())
+        
+        coordinator = FeedbackLoopCoordinator(generator, missing_fields_reviewer, max_iterations=2)
+        
+        # Act - Should handle missing fields gracefully
+        result = coordinator.generate_and_review(ingested_doc, "test-project")
+        
+        # Assert - Should complete despite missing fields
+        assert result["iterations"] >= 1
+        assert "test_cases" in result
+        assert "review_result" in result
+        
+        # Should terminate early since no audit suggestions are found
+        assert result["iterations"] == 1
+
+    def test_handles_malformed_audit_suggestions_gracefully(self):
+        """Test that malformed audit suggestions don't crash feedback formatting."""
+        coordinator = FeedbackLoopCoordinator(None, None)
+        
+        # Test various malformed suggestion structures
+        malformed_suggestions = [
+            {},  # Empty suggestion
+            {"scenario_id": "AC-001"},  # Missing other required fields
+            {"steps": ["step1", "step2"]},  # Missing scenario_id
+            {"scenario_id": None, "expected_outcome": "success"},  # None values
+        ]
+        
+        # Act - Should not crash even with malformed data
+        feedback = coordinator._format_audit_feedback(malformed_suggestions)
+        
+        # Assert - Should return some feedback string (even if partial)
+        assert isinstance(feedback, str)
+        # The exact content doesn't matter as much as not crashing
