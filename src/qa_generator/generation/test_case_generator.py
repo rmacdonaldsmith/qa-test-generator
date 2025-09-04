@@ -37,13 +37,48 @@ class TestCaseGenerator:
         all_test_cases = []
         
         for ac in ingested_doc.acceptance_criteria:
-            # TODO: Implement proper prompt from §5.2 of spec
-            prompt = f"Generate test cases for: {ac.text}"
+            # Use proper prompt from §5.2 of spec
+            prompt = f"""Expand the single acceptance criterion into concrete, executable test cases. Prefer one "success" and one "error" when applicable. Do NOT invent new scenario IDs.
+
+PROJECT: {project}
+ACCEPTANCE CRITERION (exact text for {ac.id}):
+{ac.text}
+SCENARIO_ID (use exactly):
+{ac.id}
+AUDIT_FEEDBACK (optional; incorporate if present):
+
+
+SCHEMA:
+{{"type":"object","required":["test_cases"],"additionalProperties":false,"properties":{{"test_cases":{{"type":"array","items":{{"type":"object","required":["scenario_id","expected_outcome","steps"],"additionalProperties":false,"properties":{{"scenario_id":{{"type":"string","pattern":"^AC-\\\\d{{3}}$"}},"expected_outcome":{{"type":"string","enum":["success","error"]}},"steps":{{"type":"array","minItems":1,"items":{{"type":"string","minLength":1}}}},"data":{{"type":["object","null"]}},"tags":{{"type":"array","items":{{"type":"string","minLength":1}},"uniqueItems":true}}}}}}}}}}
+
+**CONSTRAINTS (must follow):**
+1) **Case cap:** ≤2 test cases for `{ac.id}`. **Do NOT exceed**; if adding from AUDIT_FEEDBACK would exceed, **replace** a lower-signal/duplicate.
+2) **Steps:** 2–6 items; **imperative verbs**; **final step includes an explicit `expect ...` clause**.
+3) **Output:** **Return ONE JSON object only** matching the schema—**no prose, no markdown/code fences**.
+
+Return ONLY JSON. Example:
+{{"test_cases":[{{"scenario_id":"AC-001","expected_outcome":"success","steps":["Open Add Card","Enter ZIP 94105","Click Save; expect 201 and card appears"],"data":{{"zip":"94105"}},"tags":["payments","e2e"]}}]}}"""
+
             schema = {
                 "type": "object",
                 "required": ["test_cases"],
+                "additionalProperties": False,
                 "properties": {
-                    "test_cases": {"type": "array"}
+                    "test_cases": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["scenario_id", "expected_outcome", "steps"],
+                            "additionalProperties": False,
+                            "properties": {
+                                "scenario_id": {"type": "string", "pattern": "^AC-\\d{3}$"},
+                                "expected_outcome": {"type": "string", "enum": ["success", "error"]},
+                                "steps": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+                                "data": {"type": ["object", "null"]},
+                                "tags": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": True}
+                            }
+                        }
+                    }
                 }
             }
             

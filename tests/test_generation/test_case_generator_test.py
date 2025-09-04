@@ -85,6 +85,55 @@ class TestTestCaseGenerator:
         assert "AC-001" in scenario_ids
         assert "AC-002" in scenario_ids
 
+    def test_uses_proper_prompt_format_from_spec(self):
+        """Test that generator uses the exact prompt format from §5.2 of spec."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-003",
+            title="Prompt Format Test",
+            revision="rev-001", 
+            text="Payment processing feature requirements.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Users must provide valid payment method to complete purchase"}
+            ],
+            stats={"tokens": 30, "sections": 1}
+        )
+        
+        # Create a capturing LLM backend to inspect what prompt is sent
+        capturing_llm = PromptCapturingTestBackend()
+        generator = TestCaseGenerator(llm_backend=capturing_llm)
+        
+        # Act
+        generator.generate_test_cases(ingested_doc, project="payments")
+        
+        # Assert - Check prompt contains required elements from §5.2 spec
+        sent_prompt = capturing_llm.captured_prompt
+        sent_schema = capturing_llm.captured_schema
+        
+        # Prompt should contain proper structure from §5.2
+        assert "Expand the single acceptance criterion" in sent_prompt
+        assert "concrete, executable test cases" in sent_prompt
+        assert "PROJECT: payments" in sent_prompt
+        assert "ACCEPTANCE CRITERION (exact text for AC-001):" in sent_prompt
+        assert "Users must provide valid payment method" in sent_prompt
+        assert "SCENARIO_ID (use exactly):" in sent_prompt
+        assert "AC-001" in sent_prompt
+        assert "SCHEMA:" in sent_prompt
+        assert "CONSTRAINTS (must follow):" in sent_prompt
+        assert "≤2 test cases for" in sent_prompt
+        assert "Return ONLY JSON" in sent_prompt
+        
+        # Schema should be complete with all required fields from §3.3
+        assert sent_schema["additionalProperties"] is False
+        assert "scenario_id" in str(sent_schema)
+        assert "expected_outcome" in str(sent_schema)
+        assert "steps" in str(sent_schema)
+        # Check enum is present (allow for single/double quote variations)
+        schema_str = str(sent_schema)
+        assert ("'enum': ['success', 'error']" in schema_str or 
+                '"enum":["success","error"]' in schema_str)
+
 
 class MockTestGenerationBackend(LLMBackend):
     """Mock LLM backend for test case generation testing."""
@@ -129,5 +178,29 @@ class MultiACTestGenerationBackend(LLMBackend):
                 "steps": steps,
                 "data": {},
                 "tags": ["generated"]
+            }]
+        }
+
+
+class PromptCapturingTestBackend(LLMBackend):
+    """Mock LLM backend that captures prompts and schemas for M3 testing."""
+    
+    def __init__(self):
+        self.captured_prompt = None
+        self.captured_schema = None
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Capture the prompt and schema, then return valid response."""
+        self.captured_prompt = prompt
+        self.captured_schema = schema
+        
+        # Return a valid response so the test can proceed
+        return {
+            "test_cases": [{
+                "scenario_id": "AC-001",
+                "expected_outcome": "success",
+                "steps": ["Open payment form", "Enter valid card details", "Click pay; expect success"],
+                "data": {"card": "4111111111111111"},
+                "tags": ["payments", "happy_path"]
             }]
         }
