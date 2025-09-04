@@ -22,13 +22,15 @@ class TestCaseGenerator:
     def generate_test_cases(
         self, 
         ingested_doc: IngestedDocument, 
-        project: str
+        project: str,
+        audit_feedback: str = ""
     ) -> dict:
         """Generate test cases from acceptance criteria in document.
         
         Args:
             ingested_doc: The document containing acceptance criteria
             project: Project name for context
+            audit_feedback: Optional feedback from M4 reviewer for iterative improvement
             
         Returns:
             Dictionary with test_cases array following schema §3.3
@@ -46,7 +48,7 @@ ACCEPTANCE CRITERION (exact text for {ac.id}):
 SCENARIO_ID (use exactly):
 {ac.id}
 AUDIT_FEEDBACK (optional; incorporate if present):
-
+{audit_feedback}
 
 SCHEMA:
 {{"type":"object","required":["test_cases"],"additionalProperties":false,"properties":{{"test_cases":{{"type":"array","items":{{"type":"object","required":["scenario_id","expected_outcome","steps"],"additionalProperties":false,"properties":{{"scenario_id":{{"type":"string","pattern":"^AC-\\\\d{{3}}$"}},"expected_outcome":{{"type":"string","enum":["success","error"]}},"steps":{{"type":"array","minItems":1,"items":{{"type":"string","minLength":1}}}},"data":{{"type":["object","null"]}},"tags":{{"type":"array","items":{{"type":"string","minLength":1}},"uniqueItems":true}}}}}}}}}}
