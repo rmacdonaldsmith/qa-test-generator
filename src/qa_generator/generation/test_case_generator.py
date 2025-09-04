@@ -5,7 +5,7 @@ This will integrate with LangGraph for coordination with M2 and M4.
 """
 
 from qa_generator.contracts.schemas import IngestedDocument
-from qa_generator.extraction.llm_backend import LLMBackend
+from qa_generator.extraction.llm_backend import LLMBackend, LLMError
 
 
 class TestCaseGenerator:
@@ -84,8 +84,18 @@ Return ONLY JSON. Example:
             
             response = self.llm_backend.generate_structured_response(prompt, schema)
             
-            # Add test cases from this AC to the overall list
+            # Validate and add test cases from this AC to the overall list
             if "test_cases" in response:
-                all_test_cases.extend(response["test_cases"])
+                test_cases = response["test_cases"]
+                
+                # Validate that test_cases is actually a list
+                if not isinstance(test_cases, list):
+                    raise LLMError(f"Invalid test_cases structure: expected list, got {type(test_cases).__name__}")
+                
+                # Enforce case limit constraint: ≤2 test cases per AC (per spec §5.2)
+                if len(test_cases) > 2:
+                    raise LLMError(f"Too many test cases for AC {ac.id}: got {len(test_cases)}, expected ≤2 (per spec constraint)")
+                
+                all_test_cases.extend(test_cases)
         
         return {"test_cases": all_test_cases}

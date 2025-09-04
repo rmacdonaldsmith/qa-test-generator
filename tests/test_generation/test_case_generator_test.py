@@ -134,6 +134,162 @@ class TestTestCaseGenerator:
         assert ("'enum': ['success', 'error']" in schema_str or 
                 '"enum":["success","error"]' in schema_str)
 
+    def test_handles_llm_backend_failure_gracefully(self):
+        """Test that generator handles LLM backend failures gracefully."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-004",
+            title="Error Test Doc",
+            revision="rev-001", 
+            text="Test document for error handling.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "System must handle user authentication"}
+            ],
+            stats={"tokens": 20, "sections": 1}
+        )
+        
+        # Create a failing LLM backend
+        failing_llm = FailingTestGenerationBackend()
+        generator = TestCaseGenerator(llm_backend=failing_llm)
+        
+        # Act & Assert - Should handle LLM backend failure
+        with pytest.raises(LLMError, match="Test generation LLM failed"):
+            generator.generate_test_cases(ingested_doc, project="test")
+
+    def test_handles_malformed_llm_response(self):
+        """Test that generator handles malformed responses from LLM."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-005",
+            title="Malformed Response Test",
+            revision="rev-001", 
+            text="Test document for malformed response.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "System must validate input"}
+            ],
+            stats={"tokens": 15, "sections": 1}
+        )
+        
+        # Create LLM backend that returns malformed response
+        malformed_llm = MalformedResponseBackend()
+        generator = TestCaseGenerator(llm_backend=malformed_llm)
+        
+        # Act & Assert - Should handle malformed response gracefully
+        with pytest.raises(LLMError, match="Invalid response format"):
+            generator.generate_test_cases(ingested_doc, project="test")
+
+    def test_handles_empty_test_cases_response(self):
+        """Test that generator handles responses with missing or empty test_cases."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-006",
+            title="Empty Response Test",
+            revision="rev-001", 
+            text="Test document for empty response.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "System must process requests"}
+            ],
+            stats={"tokens": 15, "sections": 1}
+        )
+        
+        # Create LLM backend that returns empty test_cases
+        empty_llm = EmptyTestCasesBackend()
+        generator = TestCaseGenerator(llm_backend=empty_llm)
+        
+        # Act
+        result = generator.generate_test_cases(ingested_doc, project="test")
+        
+        # Assert - Should return valid structure even with no test cases
+        assert isinstance(result, dict)
+        assert "test_cases" in result
+        assert isinstance(result["test_cases"], list)
+        assert len(result["test_cases"]) == 0  # Empty but valid
+
+    def test_handles_actual_malformed_response_structure(self):
+        """Test that generator handles responses with wrong data types."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-007",
+            title="Real Malformed Test",
+            revision="rev-001", 
+            text="Test document for actual malformed structure.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "System must validate responses"}
+            ],
+            stats={"tokens": 15, "sections": 1}
+        )
+        
+        # Create LLM backend that returns valid JSON but wrong structure
+        malformed_structure_llm = ActualMalformedStructureBackend()
+        generator = TestCaseGenerator(llm_backend=malformed_structure_llm)
+        
+        # Act & Assert - Should handle wrong data types gracefully
+        with pytest.raises(LLMError, match="Invalid test_cases structure"):
+            generator.generate_test_cases(ingested_doc, project="test")
+
+    def test_enforces_case_limit_constraint_max_2_per_ac(self):
+        """Test that generator enforces ≤2 test cases per AC constraint."""
+        # Arrange
+        ingested_doc = IngestedDocument(
+            doc_id="test-008",
+            title="Case Limit Test",
+            revision="rev-001", 
+            text="Test document for case limit enforcement.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "System must validate user input"}
+            ],
+            stats={"tokens": 20, "sections": 1}
+        )
+        
+        # Create LLM backend that tries to return more than 2 test cases
+        excessive_cases_llm = ExcessiveTestCasesBackend()
+        generator = TestCaseGenerator(llm_backend=excessive_cases_llm)
+        
+        # Act & Assert - Should enforce case limit
+        with pytest.raises(LLMError, match="Too many test cases.*AC-001.*expected ≤2"):
+            generator.generate_test_cases(ingested_doc, project="test")
+
+    def test_ensures_minimum_coverage_positive_and_negative(self):
+        """Test that generator encourages both success and error cases."""
+        # Arrange  
+        ingested_doc = IngestedDocument(
+            doc_id="test-009",
+            title="Coverage Test",
+            revision="rev-001", 
+            text="Test document for coverage requirements.",
+            sections=[],
+            acceptance_criteria=[
+                {"id": "AC-001", "text": "Users must authenticate with valid credentials"}
+            ],
+            stats={"tokens": 25, "sections": 1}
+        )
+        
+        # Create LLM backend that returns proper positive + negative coverage
+        coverage_llm = ProperCoverageBackend()
+        generator = TestCaseGenerator(llm_backend=coverage_llm)
+        
+        # Act
+        result = generator.generate_test_cases(ingested_doc, project="test")
+        
+        # Assert - Should have both success and error cases
+        assert "test_cases" in result
+        test_cases = result["test_cases"]
+        assert len(test_cases) == 2  # Exactly 2 cases for good coverage
+        
+        # Should have one success and one error case
+        outcomes = [case["expected_outcome"] for case in test_cases]
+        assert "success" in outcomes
+        assert "error" in outcomes
+        
+        # All should use the same scenario_id (AC-001)
+        scenario_ids = [case["scenario_id"] for case in test_cases]
+        assert all(sid == "AC-001" for sid in scenario_ids)
+
 
 class MockTestGenerationBackend(LLMBackend):
     """Mock LLM backend for test case generation testing."""
@@ -203,4 +359,95 @@ class PromptCapturingTestBackend(LLMBackend):
                 "data": {"card": "4111111111111111"},
                 "tags": ["payments", "happy_path"]
             }]
+        }
+
+
+class FailingTestGenerationBackend(LLMBackend):
+    """Mock LLM backend that always fails for testing."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Always raises an LLMError."""
+        raise LLMError("Test generation LLM failed")
+
+
+class MalformedResponseBackend(LLMBackend):
+    """Mock LLM backend that returns malformed responses."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Returns response that doesn't match expected structure."""
+        # Simulate what happens when LLM returns malformed data
+        raise LLMError("Invalid response format")
+
+
+class EmptyTestCasesBackend(LLMBackend):
+    """Mock LLM backend that returns empty test_cases array."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Returns valid structure but no test cases."""
+        return {"test_cases": []}
+
+
+class ActualMalformedStructureBackend(LLMBackend):
+    """Mock LLM backend that returns valid JSON but wrong data structure."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Returns JSON with test_cases as wrong type (string instead of list)."""
+        # This will cause extend() to fail since test_cases is not a list
+        return {"test_cases": "this should be a list but it's a string"}
+
+
+class ExcessiveTestCasesBackend(LLMBackend):
+    """Mock LLM backend that returns more than 2 test cases per AC."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Returns 3 test cases, violating the ≤2 constraint."""
+        return {
+            "test_cases": [
+                {
+                    "scenario_id": "AC-001",
+                    "expected_outcome": "success",
+                    "steps": ["Enter valid input", "Submit", "Expect success"],
+                    "data": {"input": "valid"},
+                    "tags": ["happy_path"]
+                },
+                {
+                    "scenario_id": "AC-001", 
+                    "expected_outcome": "error",
+                    "steps": ["Enter invalid input", "Submit", "Expect error"],
+                    "data": {"input": "invalid"},
+                    "tags": ["error_path"]
+                },
+                {
+                    "scenario_id": "AC-001",
+                    "expected_outcome": "success", 
+                    "steps": ["Enter edge case input", "Submit", "Expect success"],
+                    "data": {"input": "edge_case"},
+                    "tags": ["edge_case"]
+                }
+            ]
+        }
+
+
+class ProperCoverageBackend(LLMBackend):
+    """Mock LLM backend that returns proper positive + negative coverage."""
+    
+    def generate_structured_response(self, prompt: str, schema: dict) -> dict:
+        """Returns exactly 2 cases: one success, one error."""
+        return {
+            "test_cases": [
+                {
+                    "scenario_id": "AC-001",
+                    "expected_outcome": "success",
+                    "steps": ["Enter valid credentials", "Click login", "Expect successful authentication"],
+                    "data": {"username": "valid_user", "password": "valid_pass"},
+                    "tags": ["auth", "success"]
+                },
+                {
+                    "scenario_id": "AC-001",
+                    "expected_outcome": "error", 
+                    "steps": ["Enter invalid credentials", "Click login", "Expect authentication failure"],
+                    "data": {"username": "invalid_user", "password": "wrong_pass"},
+                    "tags": ["auth", "error"]
+                }
+            ]
         }
